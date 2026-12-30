@@ -21,9 +21,11 @@ export function analyze(hand,aspect){
 }
 
 export function gestures({squish,play,pressure,notify}){
+ let peak=0,trough=0
  let onset=null,active=false,stretching=false,lastHit=-Infinity,lastStretch=0
  function reset(){
    onset=null;active=stretching=false
+   peak=trough=0
    lastStretch=0
    pressure(0,0)
  }
@@ -38,14 +40,30 @@ export function gestures({squish,play,pressure,notify}){
      stretch=.38*clamp((distance-.46)/.25)
    }
    pressure(squeeze,stretch)
-   // Deform immediately, but reject one-frame false squeezes when a second
-   // hand enters before both palms are detected.
-   if(squeeze<.19)onset=null
-   if(squeeze>.22&&onset===null)onset=now
-   if(onset!==null&&now-onset>=65&&!active){
-     if(now-lastHit>125){squish();lastHit=now}
-     active=true
-   }else if(squeeze<.11&&active){active=false;play('release')}
+   // Measure successive closures relative to the last peak. A partial
+   // release can start a fresh squish without requiring a flat palm.
+   if(active){
+     peak=Math.max(peak,squeeze)
+     if(squeeze<.14||peak-squeeze>=.26){
+       active=false
+       trough=squeeze
+       onset=null
+       play('release')
+     }
+   }else{
+     trough=Math.min(trough,squeeze)
+     const rise=squeeze-trough
+     if(rise<.12||squeeze<.16)onset=null
+     if(rise>=.18&&squeeze>=.22&&onset===null)onset=now
+     // Ignore single-frame spikes when the second hand enters the frame.
+     if(onset!==null&&now-onset>=45&&now-lastHit>=135){
+       squish()
+       lastHit=now
+       peak=squeeze
+       active=true
+       onset=null
+     }
+   }
    if(stretch>.055&&!stretching){stretching=true;play('rub',.62);lastStretch=stretch}
    else if(stretching&&stretch<.023){stretching=false;play('release')}
    else if(stretching&&Math.abs(stretch-lastStretch)>.19){play('rub',.38);lastStretch=stretch}

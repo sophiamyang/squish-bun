@@ -1,6 +1,6 @@
 import {makeBun,clamp} from './model.js'
-import {unlock,play,soundToggle} from './audio.js'
-import {handControls} from './tracking.js'
+import {unlock,play,soundToggle} from './audio.js?v=2'
+import {handControls} from './tracking.js?v=2'
 const $=s=>document.querySelector(s)
 const canvas=$('#toy'),stage=$('#stage'),shadow=$('.shadow'),hint=$('#hint')
 const dialog=$('dialog'),status=$('#status')
