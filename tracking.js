@@ -1,5 +1,5 @@
 import {clamp} from './model.js'
-import {gestures,analyze} from './gestures.js?v=2'
+import {gestures,analyze} from './gestures.js?v=3'
 export async function loadDetector(){
  const {HandLandmarker,FilesetResolver}=await import('./vision.js')
  const files=await FilesetResolver.forVisionTasks(new URL('./wasm',import.meta.url).href)
@@ -39,14 +39,14 @@ export function handControls({notify,unlock,squish,play,pressure,hideHint}){
    pointer.setAttribute('aria-pressed',!active)
  }
  const controls=gestures({squish,play,pressure,notify})
- function processHands(hands){
+ function processHands({landmarks:hands,worldLandmarks}){
    const now=performance.now()
    // Hold through a few missed detections instead of flickering between modes.
-   if(!hands.length&&now-seenAt<220)return
+   if(!hands.length&&now-seenAt<135)return
    if(hands.length===1&&now-pairedAt<145)return
    if(hands.length)seenAt=now
    if(hands.length===2)pairedAt=now
-   const data=hands.map(h=>analyze(h,video.videoWidth/video.videoHeight)).sort((a,b)=>a.center.x-b.center.x)
+   const data=hands.map((h,i)=>analyze(h,video.videoWidth/video.videoHeight,worldLandmarks?.[i])).sort((a,b)=>a.center.x-b.center.x)
    const squeeze=controls.step(data,now)
    for(let i=0;i<10;i++){
      const h=data[Math.floor(i/5)],mark=marks[i],pt=h?.fingers[i%5]
@@ -72,7 +72,7 @@ export function handControls({notify,unlock,squish,play,pressure,hideHint}){
    if(!running)return
    if(now-previous>29&&video.readyState>=2&&video.currentTime!==lastVideo){
      previous=now;lastVideo=video.currentTime
-     try{processHands(detector.detectForVideo(video,now).landmarks)}
+     try{processHands(detector.detectForVideo(video,now))}
      catch{stop('Tracking stopped. Try again or use the pointer.');return}
    }
    animation=requestAnimationFrame(loop)
