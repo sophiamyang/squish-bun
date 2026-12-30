@@ -4,8 +4,13 @@ import {analyze,gestures} from '../gestures.js'
 
 function session(){
  let count=0,now=0
- const events=gestures({pressure(){},notify(){},squish(){count++},play(){}})
+ const state={sounds:[]}
+ const events=gestures({
+   pressure(squeeze,stretch){Object.assign(state,{squeeze,stretch})},
+   notify(text){state.status=text},squish(){count++},play(sound){state.sounds.push(sound)}
+ })
  return {
+   state,
    frames(hands,n=5,dt=33){for(let i=0;i<n;i++)events.step(hands,now+=dt)},
    pressure(value,n,dt){this.frames([{squeeze:value}],n,dt)},
    count(){return count}
@@ -116,4 +121,58 @@ test('One or two fists held continuously count as a single squeeze',()=>{
  sim.frames([a])
  sim.frames([a,b])
  assert.equal(sim.count(),1)
+})
+
+function pair(distance,squeeze){
+ return [-1,1].map(side=>({center:{x:.5+side*distance/2,y:.5},squeeze}))
+}
+for(const grip of [0,.45,1]){
+ test('Slow outward pull, hold and return with grip '+grip,()=>{
+   const sim=session()
+   for(let i=1;i<=3;i++){
+     sim.frames(pair(.27,grip))
+     assert.equal(sim.count(),i)
+     assert.ok(sim.state.squeeze>.7)
+     sim.state.sounds.length=0
+     for(let j=0;j<=32;j++)sim.frames(pair(.27+j*.01,grip),1)
+     sim.frames(pair(.59,grip),20)
+     assert.equal(sim.state.squeeze,0)
+     assert.ok(sim.state.stretch>.35)
+     assert.match(sim.state.status,/Stretching/)
+     assert.ok(sim.state.sounds.includes('rub'))
+     assert.equal(sim.count(),i)
+     for(let j=31;j>0;j--)sim.frames(pair(.27+j*.01,grip),1)
+   }
+ })
+}
+test('Fingers can squeeze repeatedly after holding a stretch with both fists',()=>{
+ const sim=session()
+ sim.frames(pair(.36,1))
+ sim.frames(pair(.62,1))
+ assert.ok(sim.state.stretch>.35)
+ for(let i=1;i<=8;i++){
+   sim.frames(pair(.62,0))
+   sim.frames(pair(.62,1))
+   assert.equal(sim.state.stretch,0)
+   assert.equal(sim.state.squeeze,1)
+   assert.equal(sim.count(),1+i)
+ }
+})
+test('Tracking loss clears stretch and a new pair starts with fresh spacing',()=>{
+ const sim=session()
+ sim.frames(pair(.32,1))
+ sim.frames(pair(.56,1))
+ assert.ok(sim.state.stretch>.24)
+ sim.frames([])
+ assert.equal(sim.state.stretch,0)
+ sim.frames(pair(.56,1))
+ assert.equal(sim.state.stretch,0)
+ assert.equal(sim.state.squeeze,1)
+})
+test('Small palm movements during a held squeeze do not trigger a pull',()=>{
+ const sim=session()
+ for(let i=0;i<120;i++)sim.frames(pair(.61+.03*Math.sin(i),1),1)
+ assert.equal(sim.count(),1)
+ assert.equal(sim.state.stretch,0)
+ assert.ok(!sim.state.sounds.includes('rub'))
 })

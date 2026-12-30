@@ -31,8 +31,11 @@ export function analyze(hand,aspect,world){
 export function gestures({squish,play,pressure,notify}){
  let peak=0,trough=0,lastHit=-Infinity,pending=null
  let active=false,stretching=false,lastStretch=0,previousCount=0
+ let closest=Infinity,pulling=false,opened=false
  function reset(){
    previousCount=peak=trough=lastStretch=0
+   closest=Infinity
+   pulling=opened=false
    pending=null
    lastHit=-Infinity
    active=stretching=false
@@ -40,19 +43,37 @@ export function gestures({squish,play,pressure,notify}){
  }
  function step(hands,now){
    const pair=hands.length===2
-   // A squeeze by either hand takes precedence over palm spacing. Both
-   // hands closing together represent one continuous compression.
    const grip=Math.max(0,...hands.map(h=>h.closure??h.squeeze??0))
    let inward=0,spread=0
    if(pair){
      const [a,b]=hands.map(hand=>hand.center)
      const distance=Math.hypot(a.x-b.x,(a.y-b.y)*.75)
-     inward=clamp((.46-distance)/.185)
-     spread=.38*clamp((distance-.46)/.25)
+     // Measure travel from the closest point, so a slow pull works even
+     // with both fists closed. Use separate start/stop thresholds for jitter.
+     closest=Math.min(closest,distance)
+     const travel=distance-closest
+     if(!pulling&&travel>.085){
+       pulling=true
+       opened=false
+     }
+     // A fresh finger closure after opening is a new squeeze, even if
+     // the hands remain far apart. A held grip can keep stretching.
+     if(pulling&&grip<.13)opened=true
+     if(pulling&&(travel<.035||(opened&&grip>=.2))){
+       pulling=opened=false
+       closest=distance
+     }
+     inward=clamp((.39-distance)/.15)
+     const extension=Math.max(distance-.405,pulling?travel-.09:0)
+     spread=.43*clamp(extension/.235)
+     if(pulling&&spread>0)inward=0
+   }else{
+     closest=Infinity
+     pulling=opened=false
    }
-   const signal=Math.max(inward,grip)
+   const signal=Math.max(inward,pulling?0:grip)
    const squeeze=clamp(signal)
-   const stretch=spread*(1-clamp(grip/.3))
+   const stretch=pulling?spread:spread*(1-clamp(grip/.3))
    pressure(squeeze,stretch)
    if(hands.length!==previousCount){
      // A hand leaving the frame should not retrigger the other held fist.
@@ -96,7 +117,8 @@ export function gestures({squish,play,pressure,notify}){
    else if(stretching&&spread<.023){stretching=false;if(!active)play('release')}
    else if(stretching&&squeeze<.15&&Math.abs(spread-lastStretch)>.19){play('rub',.38);lastStretch=spread}
    notify(!hands.length?'Show one or both hands to the camera':
-     pair?(active?'Squished · Open your hands to release':'Close your fingers to squish · Spread hands to stretch'):
+     pair?(stretch>.055?'Stretching · Bring your hands together to squish':
+       active?'Squished · Pull your hands apart to stretch':'Close your fingers to squish · Pull hands apart to stretch'):
      active?'Squished · Open your hand to release':'Ready · Close your hand to squish')
    return squeeze
  }
