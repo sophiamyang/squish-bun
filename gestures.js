@@ -31,11 +31,13 @@ export function analyze(hand,aspect,world){
 export function gestures({squish,play,pressure,notify}){
  let peak=0,trough=0,lastHit=-Infinity,pending=null
  let active=false,stretching=false,lastStretch=0,previousCount=0
- let closest=Infinity,pulling=false,opened=false
+ let lastHands=[],lastFrame=0,lastFirm=0
+ let closest=Infinity,pulling=false,gripping=false
  function reset(){
+   lastHands=[]
    previousCount=peak=trough=lastStretch=0
    closest=Infinity
-   pulling=opened=false
+   pulling=gripping=false
    pending=null
    lastHit=-Infinity
    active=stretching=false
@@ -43,33 +45,40 @@ export function gestures({squish,play,pressure,notify}){
  }
  function step(hands,now){
    const pair=hands.length===2
-   const grip=Math.max(0,...hands.map(h=>h.closure??h.squeeze??0))
+   // A palm rapidly leaving the bottom of the camera can look like a
+   // fist as the fingers disappear. Ignore that hand's clipped samples.
+   const dt=(now-lastFrame)/1000
+   const grip=Math.max(0,...hands.map((h,i)=>{
+     const y=h.center?.y,prior=lastHands[i]?.center?.y
+     if(pair&&y>.8&&(y>.9||(lastHands.length===2&&y-prior>dt*.8)))return 0
+     return h.closure??h.squeeze??0
+   }))
+   lastHands=hands
+   lastFrame=now
    let inward=0,spread=0
    if(pair){
      const [a,b]=hands.map(hand=>hand.center)
      const distance=Math.hypot(a.x-b.x,(a.y-b.y)*.75)
-     // Measure travel from the closest point, so a slow pull works even
-     // with both fists closed. Use separate start/stop thresholds for jitter.
-     closest=Math.min(closest,distance)
-     const travel=distance-closest
-     if(!pulling&&travel>.085){
-       pulling=true
-       opened=false
-     }
-     // A fresh finger closure after opening is a new squeeze, even if
-     // the hands remain far apart. A held grip can keep stretching.
-     if(pulling&&grip<.13)opened=true
-     if(pulling&&(travel<.035||(opened&&grip>=.2))){
-       pulling=opened=false
+     // Curling fingers also rotates the palms outward. Re-anchor on the
+     // closing edge *before* measuring travel, even if the last frame was
+     // already stretched. A held grip can then pull from its new position.
+     if(grip<.13)gripping=false
+     if(!gripping&&grip>=.20){
+       gripping=true
+       pulling=false
        closest=distance
      }
+     closest=Math.min(closest,distance)
+     const travel=distance-closest
+     if(travel>.085)pulling=true
+     if(travel<.035)pulling=false
      inward=clamp((.39-distance)/.15)
      const extension=Math.max(distance-.405,pulling?travel-.09:0)
      spread=.43*clamp(extension/.235)
      if(pulling&&spread>0)inward=0
    }else{
      closest=Infinity
-     pulling=opened=false
+     pulling=gripping=false
    }
    const signal=Math.max(inward,pulling?0:grip)
    const squeeze=clamp(signal)
@@ -89,15 +98,23 @@ export function gestures({squish,play,pressure,notify}){
      const shortClose=!pair&&pending-trough>.42&&signal<=.13
      if(signal-trough>=.115||shortClose){
        active=true
-       lastHit=now
        peak=Math.max(pending,signal)
-       squish()
+       // During a fast two-handed closure the tracker can briefly lose
+       // both fingertips. Merge that rebound into the same press.
+       if(!pair||now-lastHit>=250){
+         lastHit=now
+         squish()
+       }
      }
      pending=null
    }
    if(active){
      peak=Math.max(peak,signal)
-     if(signal<=.13||peak-signal>=(pair?.25:.155)){
+     // With two hands the stronger grip can fluctuate as fingers overlap.
+     // Wait for a real opening before counting another paired squeeze.
+     const relaxed=signal<=.13||(pair?signal<.35&&peak-signal>=.25:peak-signal>=.155)
+     if(!relaxed)lastFirm=now
+     if(relaxed&&(!pair||now-lastFirm>=75)){
        active=false
        trough=signal
        pending=null

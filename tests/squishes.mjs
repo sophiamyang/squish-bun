@@ -176,3 +176,61 @@ test('Small palm movements during a held squeeze do not trigger a pull',()=>{
  assert.equal(sim.state.stretch,0)
  assert.ok(!sim.state.sounds.includes('rub'))
 })
+
+test('Closing fingers as the palms rotate outward counts once per closure',()=>{
+ const sim=session()
+ for(let i=1;i<=5;i++){
+   sim.frames(pair(.75,0))
+   sim.frames(pair(.8,.05),1)
+   for(const grip of [.85,.93,.74,.63,.79,.86,1]){
+     sim.frames(pair(.88,grip),1)
+     assert.equal(sim.state.stretch,0)
+     assert.equal(sim.state.squeeze,grip)
+   }
+   assert.equal(sim.count(),i)
+ }
+})
+test('A fresh grip can pull again without reopening the fingers',()=>{
+ const sim=session()
+ sim.frames(pair(.34,0))
+ sim.frames(pair(.46,.85))
+ assert.equal(sim.count(),1)
+ assert.equal(sim.state.stretch,0)
+ sim.frames(pair(.67,.85))
+ assert.ok(sim.state.stretch>.35)
+ assert.equal(sim.state.squeeze,0)
+ sim.frames(pair(.33,.85))
+ assert.equal(sim.count(),2)
+})
+test('Hands dropping out of the camera should not register as a new grip',()=>{
+ const sim=session()
+ sim.frames(pair(.76,0))
+ for(const y of [.76,.84,.94,.94,.99,.99]){
+   sim.frames(pair(.76,y>.8?1:0).map(h=>({...h,center:{...h.center,y}})),1,50)
+ }
+ sim.frames([])
+ assert.equal(sim.count(),0)
+})
+test('One weak sample while both hands are closed does not rearm the counter',()=>{
+ const sim=session()
+ sim.frames(pair(.75,0))
+ sim.frames(pair(.86,.94))
+ sim.frames(pair(.87,.03),1)
+ sim.frames(pair(.86,.92))
+ assert.equal(sim.count(),1)
+ sim.frames(pair(.75,0))
+ sim.frames(pair(.86,.97))
+ assert.equal(sim.count(),2)
+})
+
+test('A brief rebound during a two-handed closure only makes one sound',()=>{
+ const sim=session()
+ sim.frames(pair(.74,0))
+ sim.frames(pair(.86,.85),2,40)
+ sim.frames(pair(.86,.04),2,40)
+ sim.frames(pair(.87,.95),8,40)
+ assert.equal(sim.count(),1)
+ sim.frames(pair(.75,0))
+ sim.frames(pair(.86,.95))
+ assert.equal(sim.count(),2)
+})
