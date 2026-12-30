@@ -80,3 +80,40 @@ test('Tracking can recover after leaving the camera view',()=>{
  }
  assert.equal(sim.count(),4)
 })
+
+// Two hands can stay spread apart while the fingers close against the thumbs.
+function gather(x,closed){
+ const joints=Array.from({length:21},()=>({x:0,y:0,z:0}))
+ for(const [j,root] of [5,9,13,17].entries()){
+   for(let k=0;k<4;k++){
+     joints[root+k]={x:(j-1.5)*.045,y:.16+.05*k,z:0}
+   }
+ }
+ joints[4]=closed?{x:-.07,y:.29,z:.01}:{x:-.16,y:.13,z:.01}
+ const image=joints.map(v=>({x:x+v.x,y:.6-v.y,z:v.z}))
+ return analyze(image,1,joints)
+}
+test('Repeated finger closures override stretch at a fixed palm distance',()=>{
+ const sim=session()
+ for(let i=0;i<8;i++){
+   sim.frames([gather(.18,false),gather(.82,false)])
+   sim.frames([gather(.18,true),gather(.82,true)])
+   assert.equal(sim.count(),i+1)
+ }
+})
+test('Either hand can squeeze while the other remains open',()=>{
+ const sim=session()
+ sim.frames([gather(.18,true),gather(.82,false)])
+ sim.frames([gather(.18,false),gather(.82,false)])
+ sim.frames([gather(.18,false),gather(.82,true)])
+ assert.equal(sim.count(),2)
+})
+test('One or two fists held continuously count as a single squeeze',()=>{
+ const sim=session()
+ const a={...pose(true,0),center:{x:.16,y:.45}}
+ const b={...pose(true,0),center:{x:.84,y:.45}}
+ sim.frames([a,b])
+ sim.frames([a])
+ sim.frames([a,b])
+ assert.equal(sim.count(),1)
+})

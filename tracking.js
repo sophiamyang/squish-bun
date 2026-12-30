@@ -1,5 +1,5 @@
 import {clamp} from './model.js'
-import {gestures,analyze} from './gestures.js?v=3'
+import {gestures,analyze} from './gestures.js?v=4'
 export async function loadDetector(){
  const {HandLandmarker,FilesetResolver}=await import('./vision.js')
  const files=await FilesetResolver.forVisionTasks(new URL('./wasm',import.meta.url).href)

@@ -14,7 +14,15 @@ export function analyze(hand,aspect,world){
    extension+=length>1e-6?dist(0,tip)/length:1
  }
  // Retain headroom in the signal even when the mesh is fully compressed.
- const closure=(.845-extension/4)/.405
+ const curl=(.845-extension/4)/.405
+ // Closing the fingers against the thumb can leave the finger bones
+ // fairly straight. Measure that gap in palm lengths as well.
+ const gap=(i,j)=>Math.hypot((hand[i].x-hand[j].x)*aspect,hand[i].y-hand[j].y)
+ const palm=Math.max(.001,gap(0,9),gap(5,17))
+ const projected=gap(4,8)/palm
+ const spatial=dist(4,8)/Math.max(.001,dist(0,9))
+ const gathered=clamp((.59-projected)/.41)*clamp((.88-spatial)/.34)
+ const closure=Math.max(curl,gathered)
  const center=[0,5,9,13,17].reduce((p,i)=>({x:p.x+(1-hand[i].x)/5,y:p.y+hand[i].y/5}),{x:0,y:0})
  const fingers=[4,8,12,16,20].map(i=>({x:(.5-hand[i].x)*2.25*aspect,y:(.5-hand[i].y)*2.25}))
  return {squeeze:clamp(closure),closure,center,fingers}
@@ -32,22 +40,27 @@ export function gestures({squish,play,pressure,notify}){
  }
  function step(hands,now){
    const pair=hands.length===2
-   let squeeze=hands[0]?.squeeze||0,stretch=0
+   // A squeeze by either hand takes precedence over palm spacing. Both
+   // hands closing together represent one continuous compression.
+   const grip=Math.max(0,...hands.map(h=>h.closure??h.squeeze??0))
+   let inward=0,spread=0
    if(pair){
      const [a,b]=hands.map(hand=>hand.center)
      const distance=Math.hypot(a.x-b.x,(a.y-b.y)*.75)
-     squeeze=clamp((.46-distance)/.185)
-     stretch=.38*clamp((distance-.46)/.25)
+     inward=clamp((.46-distance)/.185)
+     spread=.38*clamp((distance-.46)/.25)
    }
+   const signal=Math.max(inward,grip)
+   const squeeze=clamp(signal)
+   const stretch=spread*(1-clamp(grip/.3))
    pressure(squeeze,stretch)
-   const signal=pair?squeeze:Math.max(0,hands[0]?.closure??squeeze)
-   const changed=hands.length!==previousCount
-   if(changed){
-     // The two modes have different units. Never carry a held fist across
-     // a tracking gap or into a two-hand squeeze.
-     active=false
+   if(hands.length!==previousCount){
+     // A hand leaving the frame should not retrigger the other held fist.
      pending=null
-     peak=trough=0
+     if(!hands.length||!active){
+       active=false
+       peak=trough=0
+     }
    }
    // Confirm the next sample belongs to the same mode. A second hand
    // entering the frame can briefly appear as one tightly closed fist.
@@ -77,11 +90,13 @@ export function gestures({squish,play,pressure,notify}){
      else pending=null
    }
    previousCount=hands.length
-   if(stretch>.055&&!stretching){stretching=true;play('rub',.62);lastStretch=stretch}
-   else if(stretching&&stretch<.023){stretching=false;play('release')}
-   else if(stretching&&Math.abs(stretch-lastStretch)>.19){play('rub',.38);lastStretch=stretch}
+   // Use spacing alone for stretch sounds. Otherwise every finger closure
+   // would also play a stretch release on top of the squeeze.
+   if(spread>.055&&!stretching){stretching=true;if(squeeze<.15)play('rub',.62);lastStretch=spread}
+   else if(stretching&&spread<.023){stretching=false;if(!active)play('release')}
+   else if(stretching&&squeeze<.15&&Math.abs(spread-lastStretch)>.19){play('rub',.38);lastStretch=spread}
    notify(!hands.length?'Show one or both hands to the camera':
-     pair?'Hands together to squish · Apart to stretch':
+     pair?(active?'Squished · Open your hands to release':'Close your fingers to squish · Spread hands to stretch'):
      active?'Squished · Open your hand to release':'Ready · Close your hand to squish')
    return squeeze
  }
